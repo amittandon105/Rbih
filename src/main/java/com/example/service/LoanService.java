@@ -1,4 +1,5 @@
 package com.example.service;
+
 import com.example.domain.enums.EmploymentType;
 import com.example.domain.enums.RiskBand;
 import com.example.domain.model.Applicant;
@@ -14,21 +15,21 @@ import java.util.*;
 public class LoanService {
 
     public Object processApplication(LoanApplicationRequest request) {
-
         Applicant applicant = request.getApplicant();
         Loan loan = request.getLoan();
 
-        List<String> reasons = new ArrayList<>();
+        // Reject immediately if credit score is too low
+        if (applicant.getCreditScore() < 600) {
+            return reject(List.of("LOW_CREDIT_SCORE"));
+        }
 
-        if (applicant.getCreditScore() < 600)
-            reasons.add("LOW_CREDIT_SCORE");
-
+        // Reject immediately if age + tenure exceeds limit
         int ageAfter = applicant.getAge() + (loan.getTenureMonths() / 12);
-        if (ageAfter > 65)
-            reasons.add("AGE_TENURE_LIMIT_EXCEEDED");
+        if (ageAfter > 65) {
+            return reject(List.of("AGE_TENURE_LIMIT_EXCEEDED"));
+        }
 
         RiskBand risk = calculateRisk(applicant.getCreditScore());
-
         BigDecimal rate = calculateInterest(applicant, loan, risk);
 
         BigDecimal emi = EmiCalculator.calculateEmi(
@@ -39,14 +40,13 @@ public class LoanService {
 
         BigDecimal income = BigDecimal.valueOf(applicant.getMonthlyIncome());
 
-        if (emi.compareTo(income.multiply(BigDecimal.valueOf(0.6))) > 0)
-            reasons.add("EMI_EXCEEDS_60_PERCENT");
+        if (emi.compareTo(income.multiply(BigDecimal.valueOf(0.6))) > 0) {
+            return reject(List.of("EMI_EXCEEDS_60_PERCENT"));
+        }
 
-        if (!reasons.isEmpty())
-            return reject(reasons);
-
-        if (emi.compareTo(income.multiply(BigDecimal.valueOf(0.5))) > 0)
+        if (emi.compareTo(income.multiply(BigDecimal.valueOf(0.5))) > 0) {
             return reject(List.of("EMI_EXCEEDS_50_PERCENT"));
+        }
 
         return approve(risk, rate, emi, loan);
     }
@@ -58,23 +58,23 @@ public class LoanService {
     }
 
     private BigDecimal calculateInterest(Applicant a, Loan l, RiskBand r) {
-
         BigDecimal rate = BigDecimal.valueOf(12);
 
         if (r == RiskBand.MEDIUM) rate = rate.add(BigDecimal.valueOf(1.5));
         if (r == RiskBand.HIGH) rate = rate.add(BigDecimal.valueOf(3));
 
-        if (a.getEmploymentType() == EmploymentType.SELF_EMPLOYED)
+        if (a.getEmploymentType() == EmploymentType.SELF_EMPLOYED) {
             rate = rate.add(BigDecimal.valueOf(1));
+        }
 
-        if (l.getAmount() > 1000000)
+        if (l.getAmount() > 1000000) {
             rate = rate.add(BigDecimal.valueOf(0.5));
+        }
 
         return rate;
     }
 
     private Object approve(RiskBand r, BigDecimal rate, BigDecimal emi, Loan loan) {
-
         return Map.of(
                 "applicationId", UUID.randomUUID(),
                 "status", "APPROVED",
@@ -89,11 +89,13 @@ public class LoanService {
     }
 
     private Object reject(List<String> reasons) {
-        return Map.of(
-                "applicationId", UUID.randomUUID(),
-                "status", "REJECTED",
-                "riskBand", null,
-                "rejectionReasons", reasons
-        );
+        {
+            Map<String, Object> response = new HashMap();
+            response.put("applicationId", UUID.randomUUID());
+            response.put("status", "REJECTED");
+            response.put("riskBand", null);
+            response.put("rejectionReasons", reasons);
+            return response;
+        }
     }
 }
